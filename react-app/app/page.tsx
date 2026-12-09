@@ -1,21 +1,25 @@
 "use client";
-import { useState } from "react";
-import { useFormStatus } from "react-dom";
+import { useEffect, useState } from "react";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL;
+if (!API_URL) {
+  throw new Error("NEXT_PUBLIC_API_URL is not set");
+}
 
 export default function Home() {
-  // TODO: replace with real loading variable
-  const loading = false;
-  // TODO: load plants from backend
-  const dummyPlants = [
-    {
-      _id: "mock-plant-1",
-      name: "My monstera",
-      species: "Monstera deliciosa",
-      wateringIntervalDays: 7,
-      lastWateredDate: "2026-11-18T12:00:00",
-      nextWateringDate: "2026-11-25T12:00:00",
-    },
-  ];
+  type Plant = {
+    _id: string;
+    name: string;
+    species: string;
+    wateringIntervalDays: number;
+    lastWateredDate: string;
+    nextWateringDate: string;
+  };
+
+  const [plants, setPlants] = useState<Plant[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -24,18 +28,49 @@ export default function Home() {
     return new Date(`${dateOnly}T12:00:00`).toLocaleDateString();
   }
 
-  async function createPlant(formData: FormData) {
-    const rawFormData = {
-      name: formData.get("name"),
-      species: formData.get("species"),
-      wateringIntervalDays: formData.get("wateringIntervalDays"),
-      lastWateredDate: formData.get("lastWateredDate"),
-    };
-    // TODO: send rawFormData to backend to create a new plant
-    // TODO: include error handling
-  }
+  useEffect(() => {
+    async function loadPlants() {
+      try {
+        const response = await fetch(`${API_URL}/api/plants`);
+        if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+        setPlants(await response.json());
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not load plants.");
+      } finally {
+        setLoading(false);
+      }
+    }
 
-  const { pending } = useFormStatus();
+    void loadPlants();
+  }, []);
+
+  async function createPlant(formData: FormData) {
+    setSubmitting(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/plants`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: formData.get("name"),
+          species: formData.get("species"),
+          wateringIntervalDays: Number(formData.get("wateringIntervalDays")),
+          lastWateredDate: formData.get("lastWateredDate"),
+        }),
+      });
+
+      if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+
+      const newPlant: Plant = await response.json();
+      setPlants((current) => [...current, newPlant]);
+      setShowAddModal(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add plant.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
@@ -52,7 +87,7 @@ export default function Home() {
           {loading ? (
             // replace with better loading indicator
             "Loading"
-          ) : dummyPlants.length === 0 ? (
+          ) : plants.length === 0 ? (
             "No plants yet. Add your first plant to start tracking."
           ) : (
             <table
@@ -79,7 +114,8 @@ export default function Home() {
                 </tr>
               </thead>
               <tbody>
-                {dummyPlants.map((plant) => (
+                {error && <p role="alert">{error}</p>}
+                {plants.map((plant) => (
                   <tr
                     key={plant._id}
                     className="border-b border-zinc-200 dark:border-zinc-700"
@@ -173,7 +209,7 @@ export default function Home() {
                     Cancel
                   </button>
                   <button
-                    disabled={pending}
+                    disabled={submitting}
                     type="submit"
                     className="rounded bg-green-600 px-4 py-2 text-white"
                   >
